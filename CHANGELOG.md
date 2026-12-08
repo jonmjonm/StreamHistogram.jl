@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.2
 
 - **`scaleWeights!(oh, c)`** multiplies the weight of every point added so far by `c`: the total weight, the
   weighted bins, density grid and out-of-range weights, and the weighted moments, and the sum of squared weights
