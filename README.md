@@ -206,6 +206,28 @@ A point of weight 0 still counts in `nobs`, the minimum and maximum and every
 unweighted result; it just adds no weight. Weighted results are `NaN` while
 the total weight is 0.
 
+**Weights known as logarithms.** Importance weights often come as log weights
+too large or small for `exp`. `scaleWeights!(oh, c)` multiplies the weight of
+every point added so far by `c` (the weighted mean, moments and effective sample
+size are unchanged; the totals scale). With it, log weights go in one pass, each
+stored weight staying at most 1:
+
+```julia
+M = -Inf                                   # the largest log weight so far
+for (x, lw) in points
+    if lw > M
+        isfinite(M) && scaleWeights!(oh, exp(M - lw))
+        M = lw
+    end
+    add!(oh, x, exp(lw - M))
+end
+log(totalweight(oh)) + M                   # log Σ exp(lw), whatever the order
+```
+
+A weight more than about 708 below the largest becomes 0 (it is below
+`floatmin(Float64)` times the largest), which changes no weighted result beyond
+rounding.
+
 ## Integer mode
 
 With `integer=true` the data is taken to be integer-valued: there is one bin
@@ -256,6 +278,7 @@ StreamingHistogram(;
 | **Counts and range** | |
 | `nobs(oh)`, `totalweight(oh)` | the number of points, and their total weight |
 | `effectivesamplesize(oh)` | Kish's effective sample size of the weights |
+| `scaleWeights!(oh, c)` | multiply every weight added so far by `c` (for log weights) |
 | `datarange(oh)` | the exact `(min, max)` of every point added |
 | `outofrange(oh)`, `outofrangeweight(oh)` | `(underflow=, overflow=)` counts and weights outside the range |
 | **Histograms** | |

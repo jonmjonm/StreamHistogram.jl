@@ -204,6 +204,42 @@ carry most of the weight. `0.0` while the total weight is 0.
 effectivesamplesize(oh::StreamingHistogram) = oh.sumW2 == 0 ? 0.0 : totalweight(oh)^2 / oh.sumW2
 
 """
+    scaleWeights!(oh, c) -> oh
+
+Multiply the weight of every point added so far by `c`, a finite number ≥ 0, as
+if each had been added with `c` times its weight. Every weighted tally is scaled:
+`totalweight`, the weighted bins and density grid, the out-of-range weights and
+the weighted moments (the weighted mean, variance, ... are unchanged), and the
+sum of squared weights by `c²` (so `effectivesamplesize` is unchanged). The
+unweighted results do not change. Later points are added with their own weights.
+
+This lets weights that are known only as logarithms be added in one pass: keep
+the largest log weight `M` seen, add each point with weight `exp(logw - M)`, and
+when a larger log weight `M′` arrives, first call `scaleWeights!(oh, exp(M - M′))`.
+Every stored weight then stays at most 1. A weight that becomes smaller than the
+smallest positive `Float64` becomes 0, which changes no weighted result beyond
+rounding.
+"""
+function scaleWeights!(oh::StreamingHistogram, c::Real)
+    c = Float64(c)
+    (isfinite(c) && c >= 0) ||
+        throw(ArgumentError("scaleWeights!: the factor must be finite and nonnegative, got $c"))
+    c == 1 && return oh
+    oh.learnWeights === nothing || (oh.learnWeights .*= c)
+    oh.whist === nothing || (oh.whist.weights .*= c)
+    oh.gridWeights .*= c
+    W = oh.wmoments
+    n = W.n * c
+    # A total weight scaled to 0 leaves nothing: start the weighted moments afresh, as if no point had been added.
+    oh.wmoments = n == 0 ? MomentAccumulator(Float64, maxpower(W)) :
+                  MomentAccumulator{Float64}(n, W.mean, W.M .* c, W.binom)
+    oh.sumW2 *= c * c
+    oh.underflowWeight *= c
+    oh.overflowWeight *= c
+    return oh
+end
+
+"""
     outofrange(oh)
 
 `(underflow=, overflow=)`: the numbers of points below and above the

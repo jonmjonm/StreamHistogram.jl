@@ -23,7 +23,7 @@ import StatsBase: nobs, moment, skewness, kurtosis
 export StreamingHistogram, add!, finalize!, isinitialized, MomentAccumulator,
     nobs, datarange, outofrange, exactHistogram, density, densityGrid, histogram, densityQuality,
     moment, moments, mean, variance, std, skewness, kurtosis, lp_distance, tv_distance,
-    totalweight, effectivesamplesize, outofrangeweight, weightedHistogram, weightedDensity, meanWeight,
+    totalweight, effectivesamplesize, scaleWeights!, outofrangeweight, weightedHistogram, weightedDensity, meanWeight,
     densityCdf, weightedDensityCdf, quantile, weightedQuantile,
     weightedDensityQuality, weightedMoment, weightedMoments, weightedMean, weightedVariance, weightedStd,
     weightedSkewness, weightedKurtosis

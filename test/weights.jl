@@ -246,3 +246,96 @@ end
     @test_throws ArgumentError tv_distance(StreamingHistogram(integer=true, binRange=(1, 3)), b)
     @test_throws ArgumentError StreamingHistogram(m=0)
 end
+
+"The weighted results of `oh`, for comparing two histograms."
+weightedState(oh) = (total=totalweight(oh), ess=effectivesamplesize(oh), bins=weightedHistogram(oh).weights,
+                     out=outofrangeweight(oh), moments=[weightedMoment(oh, p) for p in oh.momentPowers],
+                     grid=copy(oh.gridWeights))
+
+"Whether two `weightedState`s agree to `rtol` (the out-of-range weights and bins to `atol` near 0)."
+function sameWeighted(a, b; rtol=1e-12)
+    close(x, y) = isapprox(x, y; rtol=rtol, atol=rtol * max(1.0, maximum(abs, y; init=0.0)))
+    return close(a.total, b.total) && close(a.ess, b.ess) && close(a.bins, b.bins) &&
+           close(collect(a.out), collect(b.out)) && close(a.moments, b.moments) && close(a.grid, b.grid)
+end
+
+@testset "scaleWeights!: as if every point so far had been added with c times its weight" begin
+    xs = randn(3000) .* 2
+    ws = rand(3000) .* 3
+    for kw in ((;), (; integer=true, binRange=(-6, 6)))
+        mk() = StreamingHistogram(; learn=false, binRange=(-5.0, 5.0), kw...)
+        a, b = mk(), mk()
+        add!(a, xs, ws)
+        scaleWeights!(a, 0.25)
+        add!(b, xs, 0.25 .* ws)
+        finalize!(a); finalize!(b)
+        @test sameWeighted(weightedState(a), weightedState(b))
+        @test weightedMean(a) ≈ weightedMean(b) rtol=1e-12
+        # the unweighted results are untouched
+        u = finalize!(add!(mk(), xs, ws))
+        @test exactHistogram(a).weights == exactHistogram(u).weights && mean(a) == mean(u)
+        @test effectivesamplesize(a) ≈ effectivesamplesize(u) rtol=1e-12
+        @test weightedMean(a) ≈ weightedMean(u) rtol=1e-12
+    end
+end
+
+@testset "scaleWeights!: mid-stream, during and after the learn phase" begin
+    xs = randn(4000)
+    ws = rand(4000) .+ 0.5
+    for split in (200, 2500)                              # learnLength is 1000: before and after it ends
+        a, b = StreamingHistogram(learnLength=1000), StreamingHistogram(learnLength=1000)
+        add!(a, xs[1:split], ws[1:split])
+        scaleWeights!(a, 3.0)
+        add!(a, xs[(split + 1):end], ws[(split + 1):end])
+        add!(b, xs[1:split], 3.0 .* ws[1:split])            # the same batches, so the same learned range
+        add!(b, xs[(split + 1):end], ws[(split + 1):end])
+        finalize!(a); finalize!(b)
+        @test exactHistogram(a).edges == exactHistogram(b).edges
+        @test sameWeighted(weightedState(a), weightedState(b); rtol=1e-10)
+        @test weightedStd(a) ≈ weightedStd(b) rtol=1e-10
+    end
+end
+
+@testset "scaleWeights!: log weights in one pass, rescaling at each new largest" begin
+    xs = randn(5000)
+    lw = 400 .* randn(5000)                                 # exp(lw) overflows and underflows
+    @test !all(isfinite, exp.(lw)) && any(iszero, exp.(lw))
+    for order in (1:5000, sortperm(lw))                      # random order, and every point a new largest
+        a = StreamingHistogram(learn=false, binRange=(-5.0, 5.0))
+        M = -Inf
+        for i in order
+            if lw[i] > M
+                isfinite(M) && scaleWeights!(a, exp(M - lw[i]))
+                M = lw[i]
+            end
+            add!(a, xs[i], exp(lw[i] - M))
+        end
+        b = StreamingHistogram(learn=false, binRange=(-5.0, 5.0))
+        add!(b, xs, exp.(lw .- maximum(lw)))
+        finalize!(a); finalize!(b)
+        @test sameWeighted(weightedState(a), weightedState(b); rtol=1e-9)
+        @test 1 <= totalweight(a) <= 5000
+    end
+end
+
+@testset "scaleWeights!: by 0, then more points" begin
+    xs, ws = randn(1000), rand(1000)
+    a = StreamingHistogram(learn=false, binRange=(-5.0, 5.0))
+    add!(a, xs[1:500], ws[1:500])
+    scaleWeights!(a, 0)
+    @test totalweight(a) == 0 && effectivesamplesize(a) == 0 && sum(a.gridWeights) == 0
+    add!(a, xs[501:end], ws[501:end])
+    b = StreamingHistogram(learn=false, binRange=(-5.0, 5.0))
+    add!(b, xs, [zeros(500); ws[501:end]])
+    finalize!(a); finalize!(b)
+    @test sameWeighted(weightedState(a), weightedState(b); rtol=1e-10)
+    @test nobs(a) == 1000
+end
+
+@testset "scaleWeights!: the factor must be finite and nonnegative" begin
+    oh = add!(StreamingHistogram(), randn(10))
+    for c in (-1.0, Inf, NaN)
+        @test_throws ArgumentError scaleWeights!(oh, c)
+    end
+    @test scaleWeights!(oh, 1) === oh && totalweight(oh) == 10
+end

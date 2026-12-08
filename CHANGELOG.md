@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.2
+
+- **`scaleWeights!(oh, c)`** multiplies the weight of every point added so far by `c`: the total weight, the
+  weighted bins, density grid and out-of-range weights, and the weighted moments, and the sum of squared weights
+  by `c²`. The weighted mean, moments and effective sample size do not change. With it, log weights can be added
+  in one pass, rescaling when a larger one arrives (see the README's Weights section).
+
 ## 0.2.1
 
 - **The type `StreamHist` is renamed `StreamingHistogram`.** There is no alias for the old name. Breaking. The
